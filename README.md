@@ -18,7 +18,7 @@ A Home Assistant blueprint that turns lights on and off with occupancy and makes
   - **Its own empty delay**, e.g. 2 minutes in Normal and 30 in Party
   - **Ignore the darkness check**, so Arcade or Party lights come on even in daylight
 - **Live mode switching:** changing the House Mode while the room is occupied re-lights it immediately. If the room is empty, the new mode's vacant behavior starts.
-- **Positional slots that survive renames:** leave the slot name blank and slot 1 follows the helper's 1st option, slot 2 the 2nd, and so on. Rename "Arcade" to "Retro Night" in the helper and nothing breaks.
+- **Mode dropdowns filled from your helper:** each slot's Mode name lists your House Mode options, so you pick instead of typing. Or leave the names blank and the slots follow the helper's option order, so renames never break anything.
 - **Several sensors per room:** the room is occupied while *any* sensor is on (e.g. mmWave presence plus PIR motion).
 - **Doesn't fight you:** while the room stays occupied, the scene isn't re-applied on every motion event, so your manual tweaks stay. This is optional.
 - **Recovers after a restart:** after HA restarts, lights left on in an empty room still turn off.
@@ -36,7 +36,7 @@ A Home Assistant blueprint that turns lights on and off with occupancy and makes
 
 ### 1. Create the House Mode helper (once)
 *Settings → Devices & services → Helpers → Create helper → **Dropdown***
-- Name: `House Mode` (entity: `input_select.house_mode`)
+- Name: **exactly** `House Mode`, so the entity ID is `input_select.house_mode`. The blueprint's mode-slot dropdowns are filled from this entity.
 - Options, for example: `Normal`, `Party`, `Arcade`, `Movie`, `Away`
 
 To rename a mode later, edit the option here.
@@ -65,7 +65,7 @@ Import the blueprint with the button above, then *Settings → Automations → C
 | Slot 3 (Arcade) | Scene `game_room_arcade`, ignore darkness, standby scene `game_room_arcade_standby` after 15 min |
 | Slot 4 (Movie) | Turn the lights off |
 
-Each slot's **Mode name** is left blank, so slots follow the helper's options in order.
+Each slot's **Mode name** is picked from the dropdown (Normal, Party, Arcade, Movie).
 
 ### 4. Test it
 Walk into the room, change the House Mode from a dashboard, and watch the lights change. If something doesn't happen, open the automation menu (⋮) and choose **Traces**.
@@ -139,8 +139,9 @@ actions:
 ---
 
 ## How slots match modes
-- **Mode name blank (recommended):** slot *N* is the helper's *N*th option. Renaming a mode in the helper needs no change, but reordering the options shifts which slot each mode uses.
-- **Mode name typed:** the slot matches that mode wherever it appears in the list (not case sensitive). Reordering is safe, but renaming means you update the slot too.
+- **Pick from the dropdown (recommended):** each slot's Mode name dropdown is filled from `input_select.house_mode`. The slot matches that mode wherever it is in the list (not case sensitive), so reordering is safe. If you rename a mode, pick it again in the slot.
+- **Leave Mode name blank:** slot *N* follows the helper's *N*th option. Renames need no change, but reordering the options shifts which slot each mode uses.
+- **Different helper entity ID?** The dropdowns are empty, but you can still type the mode name or leave it blank.
 - Use one approach or the other within an automation. Modes with no matching slot use the **Normal settings**.
 
 ## Variables for custom actions

@@ -34,9 +34,11 @@ blueprint:
 
     **1. Create the House Mode helper (once for the whole house).**
     Go to *Settings → Devices & services → Helpers → Create helper →
-    Dropdown*. Name it `House Mode` and add your modes as options, for example
-    `Normal`, `Party`, `Arcade`, `Movie`, `Away`. Use this same helper in every
-    room. **To rename a mode**, edit the option in the helper.
+    Dropdown*. Name it exactly `House Mode` so its entity ID is
+    `input_select.house_mode`. The mode slots below read their dropdown lists
+    from that entity. Add your modes as options, for example `Normal`, `Party`,
+    `Arcade`, `Movie`, `Away`, and use this same helper in every room.
+    **To rename a mode**, edit the option in the helper.
 
     **2. Create a scene for each mode you want to look special** (optional).
     Go to *Settings → Automations & scenes → Scenes → Add scene*, add the room's
@@ -47,12 +49,15 @@ blueprint:
     **3. Create one automation per room from this blueprint.** Pick the
     occupancy sensor(s), the room's lights, and the House Mode helper.
 
-    **4. Configure the mode slots.** Slot 1 is the helper's 1st option, slot 2
-    the 2nd, and so on. If you leave **Mode name** blank, the slot follows that
-    position, so renaming a mode in the helper needs no change here. If you
-    type a name (not case sensitive), the slot matches that mode wherever it
-    is in the list. Either way works, but don't mix the two in one automation.
-    A mode with no matching slot uses the **Normal settings**.
+    **4. Configure the mode slots.** Each slot's **Mode name** dropdown lists
+    the options from `input_select.house_mode`. Pick the mode the slot is for,
+    and it matches that mode wherever it is in the list. If you rename a mode
+    in the helper, pick it again here.
+    *Alternative:* leave every Mode name blank. Slot 1 then follows the
+    helper's 1st option, slot 2 the 2nd, and so on, and renames need no change
+    here. Don't mix the two in one automation. A mode with no matching slot
+    uses the **Normal settings**. If your helper has a different entity ID,
+    the dropdowns are empty, but you can still type a name or leave it blank.
 
     **5. Test it.** Change the House Mode while you're in the room and the
     lights should switch right away. If something doesn't happen, open the
@@ -335,12 +340,16 @@ blueprint:
         slot1_name:
           name: Slot 1 - mode name
           description: >
-            Leave blank to follow the 1st option of the House Mode helper, so
-            renaming it there needs no change here. Or type the mode's name (not
-            case sensitive).
+            Pick a mode from the dropdown (filled from input_select.house_mode),
+            or type a name. Leave blank to follow the 1st option of the helper, so
+            renaming it there needs no change here.
           default: ""
           selector:
-            text: {}
+            state:
+              entity_id: input_select.house_mode
+              hide_states:
+                - unavailable
+                - unknown
         slot1_on:
           name: Slot 1 - when occupied
           default: normal
@@ -458,12 +467,16 @@ blueprint:
         slot2_name:
           name: Slot 2 - mode name
           description: >
-            Leave blank to follow the 2nd option of the House Mode helper, so
-            renaming it there needs no change here. Or type the mode's name (not
-            case sensitive).
+            Pick a mode from the dropdown (filled from input_select.house_mode),
+            or type a name. Leave blank to follow the 2nd option of the helper, so
+            renaming it there needs no change here.
           default: ""
           selector:
-            text: {}
+            state:
+              entity_id: input_select.house_mode
+              hide_states:
+                - unavailable
+                - unknown
         slot2_on:
           name: Slot 2 - when occupied
           default: normal
@@ -581,12 +594,16 @@ blueprint:
         slot3_name:
           name: Slot 3 - mode name
           description: >
-            Leave blank to follow the 3rd option of the House Mode helper, so
-            renaming it there needs no change here. Or type the mode's name (not
-            case sensitive).
+            Pick a mode from the dropdown (filled from input_select.house_mode),
+            or type a name. Leave blank to follow the 3rd option of the helper, so
+            renaming it there needs no change here.
           default: ""
           selector:
-            text: {}
+            state:
+              entity_id: input_select.house_mode
+              hide_states:
+                - unavailable
+                - unknown
         slot3_on:
           name: Slot 3 - when occupied
           default: normal
@@ -704,12 +721,16 @@ blueprint:
         slot4_name:
           name: Slot 4 - mode name
           description: >
-            Leave blank to follow the 4th option of the House Mode helper, so
-            renaming it there needs no change here. Or type the mode's name (not
-            case sensitive).
+            Pick a mode from the dropdown (filled from input_select.house_mode),
+            or type a name. Leave blank to follow the 4th option of the helper, so
+            renaming it there needs no change here.
           default: ""
           selector:
-            text: {}
+            state:
+              entity_id: input_select.house_mode
+              hide_states:
+                - unavailable
+                - unknown
         slot4_on:
           name: Slot 4 - when occupied
           default: normal
@@ -827,12 +848,16 @@ blueprint:
         slot5_name:
           name: Slot 5 - mode name
           description: >
-            Leave blank to follow the 5th option of the House Mode helper, so
-            renaming it there needs no change here. Or type the mode's name (not
-            case sensitive).
+            Pick a mode from the dropdown (filled from input_select.house_mode),
+            or type a name. Leave blank to follow the 5th option of the helper, so
+            renaming it there needs no change here.
           default: ""
           selector:
-            text: {}
+            state:
+              entity_id: input_select.house_mode
+              hide_states:
+                - unavailable
+                - unknown
         slot5_on:
           name: Slot 5 - when occupied
           default: normal
@@ -950,12 +975,16 @@ blueprint:
         slot6_name:
           name: Slot 6 - mode name
           description: >
-            Leave blank to follow the 6th option of the House Mode helper, so
-            renaming it there needs no change here. Or type the mode's name (not
-            case sensitive).
+            Pick a mode from the dropdown (filled from input_select.house_mode),
+            or type a name. Leave blank to follow the 6th option of the helper, so
+            renaming it there needs no change here.
           default: ""
           selector:
-            text: {}
+            state:
+              entity_id: input_select.house_mode
+              hide_states:
+                - unavailable
+                - unknown
         slot6_on:
           name: Slot 6 - when occupied
           default: normal
