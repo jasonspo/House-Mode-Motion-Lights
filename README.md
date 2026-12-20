@@ -11,7 +11,8 @@ A Home Assistant blueprint that turns lights on and off with occupancy and makes
 ## Features
 
 - **House Modes you define and rename:** Normal, Party, Arcade, Movie, Away or anything else. They live in one Dropdown helper that you can rename or extend at any time.
-- **A scene per mode, per room:** every light gets its own color, brightness and effect. Build it in the HA scene editor and pick it in the blueprint.
+- **Recall your own scenes:** build a scene once in the HA scene editor (every light with its own color, brightness and effect) and pick it for a mode, or for Normal. Nothing is re-created in the blueprint.
+- **Scene-aware turn-off:** when the room empties, every light and switch inside this room's scenes is turned off automatically, along with any Room lights. You don't need to list them twice.
 - **Up to 6 mode slots per room.** For each mode you choose:
   - **When occupied:** activate a scene, apply custom settings (brightness, color temperature or RGB, light effect such as WLED "Rainbow"), use the Normal settings, run custom actions, turn the lights off, or do nothing
   - **When empty:** turn off (with optional dim-first), switch to a *standby scene* (e.g. just the arcade marquees glowing), or leave the lights on
@@ -28,7 +29,7 @@ A Home Assistant blueprint that turns lights on and off with occupancy and makes
 - Home Assistant **2024.10** or newer
 - An occupancy, presence or motion `binary_sensor` per room
 - A **Dropdown helper** (`input_select`) or `select` entity for the House Mode
-- Lights and/or switches. Scenes are optional but recommended.
+- Scenes and/or lights and switches. A scenes-only room needs no light list.
 
 ---
 
@@ -58,9 +59,9 @@ Import the blueprint with the button above, then *Settings → Automations → C
 | Setting | Value |
 |---|---|
 | Occupancy sensors | `binary_sensor.game_room_presence` |
-| Room lights | ceiling, LED strips, cabinet backlights |
+| Room lights | *(optional, since the scenes' lights are found automatically)* |
 | House Mode helper | `input_select.house_mode` |
-| Slot 1 (Normal) | Use Normal settings, 100% at 4000 K, off after 10 min |
+| Slot 1 (Normal) | Use Normal settings with Normal scene `game_room_normal`, off after 10 min |
 | Slot 2 (Party) | Scene `game_room_party`, ignore darkness, empty delay 30 min |
 | Slot 3 (Arcade) | Scene `game_room_arcade`, ignore darkness, standby scene `game_room_arcade_standby` after 15 min |
 | Slot 4 (Movie) | Turn the lights off |

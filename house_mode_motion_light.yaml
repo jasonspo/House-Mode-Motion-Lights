@@ -69,9 +69,10 @@ blueprint:
     * **Sensor choice.** Use the *occupancy* / *presence* entity of mmWave
       sensors, not "motion". Selecting several sensors means the room is
       occupied while **any** of them is on.
-    * **Light state.** Lights you select are used to check whether the room is
-      already lit, and they're turned off when it's vacant. Include every light
-      your scenes control.
+    * **Scenes do the work.** Pick a scene for a mode and its lights, colors,
+      brightness and effects are recalled as saved. When the room is empty,
+      "Turn lights off" turns off the Room lights plus every light and switch
+      in this automation's scenes. You don't need to list them twice.
     * **Re-applying the scene.** While the room stays occupied, the mode's
       scene isn't re-applied on every motion event, so manual tweaks stay
       until you leave or change mode. Turn on *Re-apply on every motion* to
@@ -100,9 +101,10 @@ blueprint:
         lights:
           name: Room lights
           description: >
-            Lights in this room. They're used for the Normal and Custom settings,
-            to check whether the room is already lit, and they're turned off when
-            the room is empty. Include every light your scenes control.
+            Lights in this room, used by the Normal and Custom brightness/color
+            settings. Optional if you only use scenes: lights inside the scenes
+            you pick are found and turned off automatically when the room is
+            empty.
           default: []
           selector:
             entity:
@@ -215,6 +217,17 @@ blueprint:
       icon: mdi:lightbulb-on
       collapsed: true
       input:
+        normal_scene:
+          name: Normal scene (optional)
+          description: >
+            Recall this scene instead of the brightness/color settings below,
+            for any mode that uses Normal settings. Leave empty to use the
+            settings below.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
         brightness:
           name: Brightness (%)
           default: 100
@@ -436,7 +449,7 @@ blueprint:
           selector:
             select:
               options:
-                - label: Turn lights off (uses dim before off if enabled)
+                - label: Turn off (room lights + everything in this room's scenes)
                   value: normal
                 - label: Activate a standby scene
                   value: scene
@@ -563,7 +576,7 @@ blueprint:
           selector:
             select:
               options:
-                - label: Turn lights off (uses dim before off if enabled)
+                - label: Turn off (room lights + everything in this room's scenes)
                   value: normal
                 - label: Activate a standby scene
                   value: scene
@@ -690,7 +703,7 @@ blueprint:
           selector:
             select:
               options:
-                - label: Turn lights off (uses dim before off if enabled)
+                - label: Turn off (room lights + everything in this room's scenes)
                   value: normal
                 - label: Activate a standby scene
                   value: scene
@@ -817,7 +830,7 @@ blueprint:
           selector:
             select:
               options:
-                - label: Turn lights off (uses dim before off if enabled)
+                - label: Turn off (room lights + everything in this room's scenes)
                   value: normal
                 - label: Activate a standby scene
                   value: scene
@@ -944,7 +957,7 @@ blueprint:
           selector:
             select:
               options:
-                - label: Turn lights off (uses dim before off if enabled)
+                - label: Turn off (room lights + everything in this room's scenes)
                   value: normal
                 - label: Activate a standby scene
                   value: scene
@@ -1071,7 +1084,7 @@ blueprint:
           selector:
             select:
               options:
-                - label: Turn lights off (uses dim before off if enabled)
+                - label: Turn off (room lights + everything in this room's scenes)
                   value: normal
                 - label: Activate a standby scene
                   value: scene
@@ -1128,6 +1141,7 @@ variables:
   only_when_dark: !input only_when_dark
   light_sensor: !input light_sensor
   lux_threshold: !input lux_threshold
+  normal_scene: !input normal_scene
   n_brightness: !input brightness
   n_color_mode: !input color_mode
   n_color_temp: !input color_temp
@@ -1233,6 +1247,23 @@ variables:
   occupied_scene: "{{ active.get('scene', '') if active else '' }}"
   standby_scene: "{{ active.get('vacant_scene', '') if active else '' }}"
   ignore_dark: "{{ active.get('ignore_dark', false) if active else false }}"
+  use_scene: >
+    {% if on_action == 'scene' %}{{ occupied_scene }}
+    {% elif on_action == 'normal' and normal_scene %}{{ normal_scene }}
+    {% else %}{% endif %}
+  all_scenes: >
+    {{ ([normal_scene] + (slots | map(attribute='scene') | list)
+        + (slots | map(attribute='vacant_scene') | list))
+       | select('string') | map('trim') | reject('eq', '') | unique | list }}
+  scene_members: >
+    {% set ns = namespace(e=[]) %}
+    {% for sc in all_scenes %}
+      {% set m = state_attr(sc, 'entity_id') %}
+      {% if m is iterable and m is not string %}{% set ns.e = ns.e + (m | list) %}{% endif %}
+    {% endfor %}
+    {{ ns.e | select('match', '^(light|switch|input_boolean)[.]') | unique | list }}
+  off_lights: "{{ (lights + (scene_members | select('match', '^light[.]') | list)) | unique | list }}"
+  off_switches: "{{ (switches + (scene_members | reject('match', '^light[.]') | list)) | unique | list }}"
   off_delay: >
     {% set d = (active.get('delay', 0) if active else 0) | int(0) %}
     {{ d if d > 0 else default_delay | int(20) }}
@@ -1264,9 +1295,9 @@ variables:
     {{ ([dim_brightness, night_brightness] | min) if is_night else dim_brightness }}
 
   occupied_now: "{{ expand(sensors) | selectattr('state', 'eq', 'on') | list | count > 0 }}"
-  lights_on: "{{ expand(lights) | selectattr('state', 'eq', 'on') | list | count > 0 }}"
+  lights_on: "{{ expand(off_lights) | selectattr('state', 'eq', 'on') | list | count > 0 }}"
   any_on: >
-    {{ expand(lights + switches) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+    {{ expand(off_lights + off_switches) | selectattr('state', 'eq', 'on') | list | count > 0 }}
   dark_ok: >
     {% set sun_ok = (not only_when_dark) or is_state('sun.sun', 'below_horizon') %}
     {% if light_sensor == '' or light_sensor is none %}
@@ -1292,14 +1323,15 @@ actions:
                  and (trigger.id in ['mode_change', 'start'] or not any_on or reapply) }}
         sequence:
           - choose:
-              - conditions: "{{ on_action == 'scene' and occupied_scene != '' }}"
+              - conditions: "{{ use_scene | trim != '' }}"
                 sequence:
                   - action: scene.turn_on
                     target:
-                      entity_id: "{{ occupied_scene }}"
+                      entity_id: "{{ use_scene | trim }}"
                     data:
                       transition: "{{ fade | int(0) }}"
               - conditions: "{{ on_action in ['normal', 'custom'] and lights | count > 0 }}"
+                # (normal + Normal scene is handled by the scene branch above)
                 sequence:
                   - choose:
                       - conditions: "{{ apply_color_mode == 'temp' }}"
@@ -1341,18 +1373,18 @@ actions:
                 sequence:
                   - if:
                       - condition: template
-                        value_template: "{{ lights | count > 0 }}"
+                        value_template: "{{ off_lights | count > 0 }}"
                     then:
                       - action: light.turn_off
                         target:
-                          entity_id: "{{ lights }}"
+                          entity_id: "{{ off_lights }}"
                   - if:
                       - condition: template
-                        value_template: "{{ switches | count > 0 and switch_mode in ['both', 'off_only'] }}"
+                        value_template: "{{ off_switches | count > 0 and switch_mode in ['both', 'off_only'] }}"
                     then:
                       - action: homeassistant.turn_off
                         target:
-                          entity_id: "{{ switches }}"
+                          entity_id: "{{ off_switches }}"
               - conditions: "{{ on_action == 'actions' and slot_index | int == 0 }}"
                 sequence: !input slot1_actions
               - conditions: "{{ on_action == 'actions' and slot_index | int == 1 }}"
@@ -1406,7 +1438,7 @@ actions:
                     then:
                       - action: light.turn_on
                         target:
-                          entity_id: "{{ expand(lights) | selectattr('state', 'eq', 'on') | map(attribute='entity_id') | list }}"
+                          entity_id: "{{ expand(off_lights) | selectattr('state', 'eq', 'on') | map(attribute='entity_id') | list }}"
                         data:
                           brightness_pct: "{{ apply_dim | int }}"
                           transition: 2
@@ -1414,15 +1446,15 @@ actions:
                           seconds: "{{ dim_time | int }}"
                   - if:
                       - condition: template
-                        value_template: "{{ lights | count > 0 }}"
+                        value_template: "{{ off_lights | count > 0 }}"
                     then:
                       - action: light.turn_off
                         target:
-                          entity_id: "{{ lights }}"
+                          entity_id: "{{ off_lights }}"
                   - if:
                       - condition: template
-                        value_template: "{{ switches | count > 0 and switch_mode in ['both', 'off_only'] }}"
+                        value_template: "{{ off_switches | count > 0 and switch_mode in ['both', 'off_only'] }}"
                     then:
                       - action: homeassistant.turn_off
                         target:
-                          entity_id: "{{ switches }}"
+                          entity_id: "{{ off_switches }}"
