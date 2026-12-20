@@ -1,0 +1,1399 @@
+# =============================================================================
+#  House Mode Motion Lights: occupancy lighting that changes with your house mode
+#  Fork of "Motion Light" by Atila_Pastor
+#  https://github.com/atilapastor/Motion-light-blueprint-for-home-Assistant
+#  The setup guide is in the blueprint description (shown in the HA UI).
+# =============================================================================
+blueprint:
+  name: House Mode Motion Lights (scenes per mode, occupancy, night light)
+  author: jasonspo (fork of Atila_Pastor's Motion Light)
+  source_url: https://github.com/jasonspo/House-Mode-Motion-Lights/blob/main/house_mode_motion_light.yaml
+  domain: automation
+  homeassistant:
+    min_version: 2024.10.0
+  description: |
+    Turns a room's lights on when it becomes occupied and off when it is
+    empty. The lights follow your **House Mode** (for example *Normal*,
+    *Party* or *Arcade*), so the same room can look completely different
+    depending on the mode the house is in.
+
+    Each mode can activate a **scene** (every light gets its own color,
+    brightness and effect), apply simple light settings, run your own actions,
+    or do nothing. Each mode also has its own **vacant** behavior (turn off,
+    switch to a "standby" scene, or leave the lights on) and its own off delay.
+    Changing the House Mode while someone is in the room updates the lights
+    immediately.
+
+    Includes everything from the original Motion Light blueprint as the
+    **Normal settings**: off timer, darkness / lux check, color temperature or
+    RGB, fade-in, dim before off and a night light window.
+
+    ---
+
+    ### Setup guide
+
+    **1. Create the House Mode helper (once for the whole house).**
+    Go to *Settings → Devices & services → Helpers → Create helper →
+    Dropdown*. Name it `House Mode` and add your modes as options, for example
+    `Normal`, `Party`, `Arcade`, `Movie`, `Away`. Use this same helper in every
+    room. **To rename a mode**, edit the option in the helper.
+
+    **2. Create a scene for each mode you want to look special** (optional).
+    Go to *Settings → Automations & scenes → Scenes → Add scene*, add the room's
+    lights, set each one's color, brightness and effect, then save it, e.g.
+    `Game Room – Arcade`. You can also make "standby" scenes for when the room
+    is empty, such as only the arcade marquee glowing.
+
+    **3. Create one automation per room from this blueprint.** Pick the
+    occupancy sensor(s), the room's lights, and the House Mode helper.
+
+    **4. Configure the mode slots.** Slot 1 is the helper's 1st option, slot 2
+    the 2nd, and so on. If you leave **Mode name** blank, the slot follows that
+    position, so renaming a mode in the helper needs no change here. If you
+    type a name (not case sensitive), the slot matches that mode wherever it
+    is in the list. Either way works, but don't mix the two in one automation.
+    A mode with no matching slot uses the **Normal settings**.
+
+    **5. Test it.** Change the House Mode while you're in the room and the
+    lights should switch right away. If something doesn't happen, open the
+    automation menu (⋮) → **Traces** to see each step.
+
+    ---
+
+    ### Tips
+    * **Sensor choice.** Use the *occupancy* / *presence* entity of mmWave
+      sensors, not "motion". Selecting several sensors means the room is
+      occupied while **any** of them is on.
+    * **Light state.** Lights you select are used to check whether the room is
+      already lit, and they're turned off when it's vacant. Include every light
+      your scenes control.
+    * **Re-applying the scene.** While the room stays occupied, the mode's
+      scene isn't re-applied on every motion event, so manual tweaks stay
+      until you leave or change mode. Turn on *Re-apply on every motion* to
+      change that.
+    * Changing the mode while the room is empty starts that mode's vacant
+      behavior. A standby scene is applied (after the mode's off delay), or the
+      off countdown restarts.
+
+    ⚠️ Provided as-is with no warranty.
+  input:
+    room_section:
+      name: Room
+      icon: mdi:home-floor-1
+      input:
+        occupancy_sensors:
+          name: Occupancy / motion sensors
+          description: >
+            One or more sensors. The room counts as occupied while ANY of them
+            is on. For mmWave presence sensors choose the occupancy/presence
+            entity.
+          selector:
+            entity:
+              filter:
+                - domain: binary_sensor
+              multiple: true
+        lights:
+          name: Room lights
+          description: >
+            Lights in this room. They're used for the Normal and Custom settings,
+            to check whether the room is already lit, and they're turned off when
+            the room is empty. Include every light your scenes control.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: light
+              multiple: true
+        switches:
+          name: Switches (plugs, relays)
+          description: >
+            On/off devices that should follow occupancy (e.g. a smart plug for an
+            arcade cabinet's marquee). Optional.
+          default: []
+          selector:
+            entity:
+              filter:
+                - domain: switch
+                - domain: input_boolean
+              multiple: true
+        switch_mode:
+          name: What the switches do
+          default: both
+          selector:
+            select:
+              options:
+                - label: Turn on and off
+                  value: both
+                - label: Turn on only
+                  value: on_only
+                - label: Turn off only
+                  value: off_only
+        no_motion_wait:
+          name: Turn off after (minutes)
+          description: >
+            Default time with the room empty before the vacant behavior runs.
+            Each mode can override it.
+          default: 20
+          selector:
+            number:
+              min: 1
+              max: 240
+              unit_of_measurement: min
+              mode: box
+        reapply:
+          name: Re-apply on every motion
+          description: >
+            OFF (recommended): lights are only set when the room becomes
+            occupied with the lights off, or when the House Mode changes. ON:
+            every new motion event re-applies the mode's lighting.
+          default: false
+          selector:
+            boolean: {}
+        fade_in_time:
+          name: Fade-in / scene transition (seconds)
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 30
+              unit_of_measurement: s
+              mode: slider
+
+    mode_section:
+      name: House Mode
+      icon: mdi:home-switch
+      input:
+        house_mode:
+          name: House Mode helper
+          description: >
+            The Dropdown helper (input_select) or select entity that holds the
+            house mode, e.g. input_select.house_mode. See the setup guide above.
+          selector:
+            entity:
+              filter:
+                - domain: input_select
+                - domain: select
+
+    darkness_section:
+      name: Darkness check
+      icon: mdi:weather-night
+      collapsed: true
+      input:
+        only_when_dark:
+          name: Turn on only when it is dark
+          description: >
+            Lights turn on only between sunset and sunrise. Each mode can
+            ignore this check (e.g. Party or Arcade).
+          default: false
+          selector:
+            boolean: {}
+        light_sensor:
+          name: Light sensor (optional)
+          description: >
+            Lights only turn on when the room is dark. Works with lux sensors
+            and with sensors that report "dim" / "bright".
+          default: ""
+          selector:
+            entity: {}
+        lux_threshold:
+          name: Light threshold (lx)
+          default: 30
+          selector:
+            number:
+              min: 0
+              max: 1000
+              unit_of_measurement: lx
+              mode: box
+
+    normal_section:
+      name: Normal settings (modes without their own slot)
+      icon: mdi:lightbulb-on
+      collapsed: true
+      input:
+        brightness:
+          name: Brightness (%)
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        color_mode:
+          name: Light color
+          default: none
+          selector:
+            select:
+              options:
+                - label: Do not change
+                  value: none
+                - label: Color temperature (warm/cool white)
+                  value: temp
+                - label: RGB color
+                  value: rgb
+        color_temp:
+          name: Color temperature (K)
+          default: 2700
+          selector:
+            number:
+              min: 2000
+              max: 6500
+              step: 100
+              unit_of_measurement: K
+              mode: slider
+        rgb_color:
+          name: RGB color
+          default: [255, 255, 255]
+          selector:
+            color_rgb: {}
+        dim_before_off:
+          name: Dim before turning off
+          description: >
+            When the room is empty, dim first, then turn off. Applies to every
+            mode whose vacant behavior is "Turn off".
+          default: false
+          selector:
+            boolean: {}
+        dim_brightness:
+          name: Dimming brightness (%)
+          default: 20
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        dim_time:
+          name: Dimmed duration (seconds)
+          default: 30
+          selector:
+            number:
+              min: 5
+              max: 600
+              unit_of_measurement: s
+              mode: box
+        night_enabled:
+          name: Night light
+          description: >
+            During this time window, Normal settings use the night brightness
+            and color. The window may cross midnight.
+          default: false
+          selector:
+            boolean: {}
+        night_start:
+          name: Night light - start
+          default: "00:00:00"
+          selector:
+            time: {}
+        night_end:
+          name: Night light - end
+          default: "06:00:00"
+          selector:
+            time: {}
+        night_brightness:
+          name: Night light - brightness (%)
+          default: 10
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        night_color_mode:
+          name: Night light - color
+          default: same
+          selector:
+            select:
+              options:
+                - label: Same as daytime
+                  value: same
+                - label: Color temperature (warm/cool white)
+                  value: temp
+                - label: RGB color
+                  value: rgb
+        night_color_temp:
+          name: Night light - color temperature (K)
+          default: 2200
+          selector:
+            number:
+              min: 2000
+              max: 6500
+              step: 100
+              unit_of_measurement: K
+              mode: slider
+        night_rgb:
+          name: Night light - RGB color
+          default: [255, 140, 40]
+          selector:
+            color_rgb: {}
+
+    slot1_section:
+      name: Mode slot 1
+      icon: mdi:numeric-1-box
+      collapsed: true
+      input:
+        slot1_name:
+          name: Slot 1 - mode name
+          description: >
+            Leave blank to follow the 1st option of the House Mode helper, so
+            renaming it there needs no change here. Or type the mode's name (not
+            case sensitive).
+          default: ""
+          selector:
+            text: {}
+        slot1_on:
+          name: Slot 1 - when occupied
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Use Normal settings
+                  value: normal
+                - label: Activate a scene (each light its own color/brightness/effect)
+                  value: scene
+                - label: Custom light settings (below)
+                  value: custom
+                - label: Run custom actions (below)
+                  value: actions
+                - label: Turn the lights off
+                  value: "off"
+                - label: Do nothing
+                  value: none
+        slot1_scene:
+          name: Slot 1 - occupied scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot1_brightness:
+          name: Slot 1 - custom brightness (%)
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        slot1_color_mode:
+          name: Slot 1 - custom color
+          default: none
+          selector:
+            select:
+              options:
+                - label: Do not change
+                  value: none
+                - label: Color temperature
+                  value: temp
+                - label: RGB color
+                  value: rgb
+        slot1_color_temp:
+          name: Slot 1 - custom color temperature (K)
+          default: 2700
+          selector:
+            number:
+              min: 2000
+              max: 6500
+              step: 100
+              unit_of_measurement: K
+              mode: slider
+        slot1_rgb:
+          name: Slot 1 - custom RGB color
+          default: [255, 255, 255]
+          selector:
+            color_rgb: {}
+        slot1_effect:
+          name: Slot 1 - custom light effect (optional)
+          description: >
+            Effect name exactly as the light lists it (e.g. "Rainbow" for WLED),
+            sent to lights in this room. Leave blank for none.
+          default: ""
+          selector:
+            text: {}
+        slot1_actions:
+          name: Slot 1 - custom actions when occupied
+          default: []
+          selector:
+            action: {}
+        slot1_ignore_dark:
+          name: Slot 1 - ignore the darkness check
+          description: Turn lights on in this mode even when it isn't dark.
+          default: false
+          selector:
+            boolean: {}
+        slot1_vacant:
+          name: Slot 1 - when the room is empty
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Turn lights off (uses dim before off if enabled)
+                  value: normal
+                - label: Activate a standby scene
+                  value: scene
+                - label: Leave the lights as they are
+                  value: none
+        slot1_vacant_scene:
+          name: Slot 1 - standby scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot1_delay:
+          name: Slot 1 - empty delay (minutes)
+          description: 0 = use the room's "Turn off after" time.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 240
+              unit_of_measurement: min
+              mode: box
+    slot2_section:
+      name: Mode slot 2
+      icon: mdi:numeric-2-box
+      collapsed: true
+      input:
+        slot2_name:
+          name: Slot 2 - mode name
+          description: >
+            Leave blank to follow the 2nd option of the House Mode helper, so
+            renaming it there needs no change here. Or type the mode's name (not
+            case sensitive).
+          default: ""
+          selector:
+            text: {}
+        slot2_on:
+          name: Slot 2 - when occupied
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Use Normal settings
+                  value: normal
+                - label: Activate a scene (each light its own color/brightness/effect)
+                  value: scene
+                - label: Custom light settings (below)
+                  value: custom
+                - label: Run custom actions (below)
+                  value: actions
+                - label: Turn the lights off
+                  value: "off"
+                - label: Do nothing
+                  value: none
+        slot2_scene:
+          name: Slot 2 - occupied scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot2_brightness:
+          name: Slot 2 - custom brightness (%)
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        slot2_color_mode:
+          name: Slot 2 - custom color
+          default: none
+          selector:
+            select:
+              options:
+                - label: Do not change
+                  value: none
+                - label: Color temperature
+                  value: temp
+                - label: RGB color
+                  value: rgb
+        slot2_color_temp:
+          name: Slot 2 - custom color temperature (K)
+          default: 2700
+          selector:
+            number:
+              min: 2000
+              max: 6500
+              step: 100
+              unit_of_measurement: K
+              mode: slider
+        slot2_rgb:
+          name: Slot 2 - custom RGB color
+          default: [255, 255, 255]
+          selector:
+            color_rgb: {}
+        slot2_effect:
+          name: Slot 2 - custom light effect (optional)
+          description: >
+            Effect name exactly as the light lists it (e.g. "Rainbow" for WLED),
+            sent to lights in this room. Leave blank for none.
+          default: ""
+          selector:
+            text: {}
+        slot2_actions:
+          name: Slot 2 - custom actions when occupied
+          default: []
+          selector:
+            action: {}
+        slot2_ignore_dark:
+          name: Slot 2 - ignore the darkness check
+          description: Turn lights on in this mode even when it isn't dark.
+          default: false
+          selector:
+            boolean: {}
+        slot2_vacant:
+          name: Slot 2 - when the room is empty
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Turn lights off (uses dim before off if enabled)
+                  value: normal
+                - label: Activate a standby scene
+                  value: scene
+                - label: Leave the lights as they are
+                  value: none
+        slot2_vacant_scene:
+          name: Slot 2 - standby scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot2_delay:
+          name: Slot 2 - empty delay (minutes)
+          description: 0 = use the room's "Turn off after" time.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 240
+              unit_of_measurement: min
+              mode: box
+    slot3_section:
+      name: Mode slot 3
+      icon: mdi:numeric-3-box
+      collapsed: true
+      input:
+        slot3_name:
+          name: Slot 3 - mode name
+          description: >
+            Leave blank to follow the 3rd option of the House Mode helper, so
+            renaming it there needs no change here. Or type the mode's name (not
+            case sensitive).
+          default: ""
+          selector:
+            text: {}
+        slot3_on:
+          name: Slot 3 - when occupied
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Use Normal settings
+                  value: normal
+                - label: Activate a scene (each light its own color/brightness/effect)
+                  value: scene
+                - label: Custom light settings (below)
+                  value: custom
+                - label: Run custom actions (below)
+                  value: actions
+                - label: Turn the lights off
+                  value: "off"
+                - label: Do nothing
+                  value: none
+        slot3_scene:
+          name: Slot 3 - occupied scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot3_brightness:
+          name: Slot 3 - custom brightness (%)
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        slot3_color_mode:
+          name: Slot 3 - custom color
+          default: none
+          selector:
+            select:
+              options:
+                - label: Do not change
+                  value: none
+                - label: Color temperature
+                  value: temp
+                - label: RGB color
+                  value: rgb
+        slot3_color_temp:
+          name: Slot 3 - custom color temperature (K)
+          default: 2700
+          selector:
+            number:
+              min: 2000
+              max: 6500
+              step: 100
+              unit_of_measurement: K
+              mode: slider
+        slot3_rgb:
+          name: Slot 3 - custom RGB color
+          default: [255, 255, 255]
+          selector:
+            color_rgb: {}
+        slot3_effect:
+          name: Slot 3 - custom light effect (optional)
+          description: >
+            Effect name exactly as the light lists it (e.g. "Rainbow" for WLED),
+            sent to lights in this room. Leave blank for none.
+          default: ""
+          selector:
+            text: {}
+        slot3_actions:
+          name: Slot 3 - custom actions when occupied
+          default: []
+          selector:
+            action: {}
+        slot3_ignore_dark:
+          name: Slot 3 - ignore the darkness check
+          description: Turn lights on in this mode even when it isn't dark.
+          default: false
+          selector:
+            boolean: {}
+        slot3_vacant:
+          name: Slot 3 - when the room is empty
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Turn lights off (uses dim before off if enabled)
+                  value: normal
+                - label: Activate a standby scene
+                  value: scene
+                - label: Leave the lights as they are
+                  value: none
+        slot3_vacant_scene:
+          name: Slot 3 - standby scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot3_delay:
+          name: Slot 3 - empty delay (minutes)
+          description: 0 = use the room's "Turn off after" time.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 240
+              unit_of_measurement: min
+              mode: box
+    slot4_section:
+      name: Mode slot 4
+      icon: mdi:numeric-4-box
+      collapsed: true
+      input:
+        slot4_name:
+          name: Slot 4 - mode name
+          description: >
+            Leave blank to follow the 4th option of the House Mode helper, so
+            renaming it there needs no change here. Or type the mode's name (not
+            case sensitive).
+          default: ""
+          selector:
+            text: {}
+        slot4_on:
+          name: Slot 4 - when occupied
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Use Normal settings
+                  value: normal
+                - label: Activate a scene (each light its own color/brightness/effect)
+                  value: scene
+                - label: Custom light settings (below)
+                  value: custom
+                - label: Run custom actions (below)
+                  value: actions
+                - label: Turn the lights off
+                  value: "off"
+                - label: Do nothing
+                  value: none
+        slot4_scene:
+          name: Slot 4 - occupied scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot4_brightness:
+          name: Slot 4 - custom brightness (%)
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        slot4_color_mode:
+          name: Slot 4 - custom color
+          default: none
+          selector:
+            select:
+              options:
+                - label: Do not change
+                  value: none
+                - label: Color temperature
+                  value: temp
+                - label: RGB color
+                  value: rgb
+        slot4_color_temp:
+          name: Slot 4 - custom color temperature (K)
+          default: 2700
+          selector:
+            number:
+              min: 2000
+              max: 6500
+              step: 100
+              unit_of_measurement: K
+              mode: slider
+        slot4_rgb:
+          name: Slot 4 - custom RGB color
+          default: [255, 255, 255]
+          selector:
+            color_rgb: {}
+        slot4_effect:
+          name: Slot 4 - custom light effect (optional)
+          description: >
+            Effect name exactly as the light lists it (e.g. "Rainbow" for WLED),
+            sent to lights in this room. Leave blank for none.
+          default: ""
+          selector:
+            text: {}
+        slot4_actions:
+          name: Slot 4 - custom actions when occupied
+          default: []
+          selector:
+            action: {}
+        slot4_ignore_dark:
+          name: Slot 4 - ignore the darkness check
+          description: Turn lights on in this mode even when it isn't dark.
+          default: false
+          selector:
+            boolean: {}
+        slot4_vacant:
+          name: Slot 4 - when the room is empty
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Turn lights off (uses dim before off if enabled)
+                  value: normal
+                - label: Activate a standby scene
+                  value: scene
+                - label: Leave the lights as they are
+                  value: none
+        slot4_vacant_scene:
+          name: Slot 4 - standby scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot4_delay:
+          name: Slot 4 - empty delay (minutes)
+          description: 0 = use the room's "Turn off after" time.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 240
+              unit_of_measurement: min
+              mode: box
+    slot5_section:
+      name: Mode slot 5
+      icon: mdi:numeric-5-box
+      collapsed: true
+      input:
+        slot5_name:
+          name: Slot 5 - mode name
+          description: >
+            Leave blank to follow the 5th option of the House Mode helper, so
+            renaming it there needs no change here. Or type the mode's name (not
+            case sensitive).
+          default: ""
+          selector:
+            text: {}
+        slot5_on:
+          name: Slot 5 - when occupied
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Use Normal settings
+                  value: normal
+                - label: Activate a scene (each light its own color/brightness/effect)
+                  value: scene
+                - label: Custom light settings (below)
+                  value: custom
+                - label: Run custom actions (below)
+                  value: actions
+                - label: Turn the lights off
+                  value: "off"
+                - label: Do nothing
+                  value: none
+        slot5_scene:
+          name: Slot 5 - occupied scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot5_brightness:
+          name: Slot 5 - custom brightness (%)
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        slot5_color_mode:
+          name: Slot 5 - custom color
+          default: none
+          selector:
+            select:
+              options:
+                - label: Do not change
+                  value: none
+                - label: Color temperature
+                  value: temp
+                - label: RGB color
+                  value: rgb
+        slot5_color_temp:
+          name: Slot 5 - custom color temperature (K)
+          default: 2700
+          selector:
+            number:
+              min: 2000
+              max: 6500
+              step: 100
+              unit_of_measurement: K
+              mode: slider
+        slot5_rgb:
+          name: Slot 5 - custom RGB color
+          default: [255, 255, 255]
+          selector:
+            color_rgb: {}
+        slot5_effect:
+          name: Slot 5 - custom light effect (optional)
+          description: >
+            Effect name exactly as the light lists it (e.g. "Rainbow" for WLED),
+            sent to lights in this room. Leave blank for none.
+          default: ""
+          selector:
+            text: {}
+        slot5_actions:
+          name: Slot 5 - custom actions when occupied
+          default: []
+          selector:
+            action: {}
+        slot5_ignore_dark:
+          name: Slot 5 - ignore the darkness check
+          description: Turn lights on in this mode even when it isn't dark.
+          default: false
+          selector:
+            boolean: {}
+        slot5_vacant:
+          name: Slot 5 - when the room is empty
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Turn lights off (uses dim before off if enabled)
+                  value: normal
+                - label: Activate a standby scene
+                  value: scene
+                - label: Leave the lights as they are
+                  value: none
+        slot5_vacant_scene:
+          name: Slot 5 - standby scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot5_delay:
+          name: Slot 5 - empty delay (minutes)
+          description: 0 = use the room's "Turn off after" time.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 240
+              unit_of_measurement: min
+              mode: box
+    slot6_section:
+      name: Mode slot 6
+      icon: mdi:numeric-6-box
+      collapsed: true
+      input:
+        slot6_name:
+          name: Slot 6 - mode name
+          description: >
+            Leave blank to follow the 6th option of the House Mode helper, so
+            renaming it there needs no change here. Or type the mode's name (not
+            case sensitive).
+          default: ""
+          selector:
+            text: {}
+        slot6_on:
+          name: Slot 6 - when occupied
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Use Normal settings
+                  value: normal
+                - label: Activate a scene (each light its own color/brightness/effect)
+                  value: scene
+                - label: Custom light settings (below)
+                  value: custom
+                - label: Run custom actions (below)
+                  value: actions
+                - label: Turn the lights off
+                  value: "off"
+                - label: Do nothing
+                  value: none
+        slot6_scene:
+          name: Slot 6 - occupied scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot6_brightness:
+          name: Slot 6 - custom brightness (%)
+          default: 100
+          selector:
+            number:
+              min: 1
+              max: 100
+              unit_of_measurement: "%"
+              mode: slider
+        slot6_color_mode:
+          name: Slot 6 - custom color
+          default: none
+          selector:
+            select:
+              options:
+                - label: Do not change
+                  value: none
+                - label: Color temperature
+                  value: temp
+                - label: RGB color
+                  value: rgb
+        slot6_color_temp:
+          name: Slot 6 - custom color temperature (K)
+          default: 2700
+          selector:
+            number:
+              min: 2000
+              max: 6500
+              step: 100
+              unit_of_measurement: K
+              mode: slider
+        slot6_rgb:
+          name: Slot 6 - custom RGB color
+          default: [255, 255, 255]
+          selector:
+            color_rgb: {}
+        slot6_effect:
+          name: Slot 6 - custom light effect (optional)
+          description: >
+            Effect name exactly as the light lists it (e.g. "Rainbow" for WLED),
+            sent to lights in this room. Leave blank for none.
+          default: ""
+          selector:
+            text: {}
+        slot6_actions:
+          name: Slot 6 - custom actions when occupied
+          default: []
+          selector:
+            action: {}
+        slot6_ignore_dark:
+          name: Slot 6 - ignore the darkness check
+          description: Turn lights on in this mode even when it isn't dark.
+          default: false
+          selector:
+            boolean: {}
+        slot6_vacant:
+          name: Slot 6 - when the room is empty
+          default: normal
+          selector:
+            select:
+              options:
+                - label: Turn lights off (uses dim before off if enabled)
+                  value: normal
+                - label: Activate a standby scene
+                  value: scene
+                - label: Leave the lights as they are
+                  value: none
+        slot6_vacant_scene:
+          name: Slot 6 - standby scene
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: scene
+        slot6_delay:
+          name: Slot 6 - empty delay (minutes)
+          description: 0 = use the room's "Turn off after" time.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 240
+              unit_of_measurement: min
+              mode: box
+
+# restart: new occupancy or a mode change cancels a pending turn-off countdown.
+mode: restart
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input occupancy_sensors
+    to: "on"
+    id: occupied
+  - trigger: state
+    entity_id: !input occupancy_sensors
+    to: "off"
+    id: vacant
+  - trigger: state
+    entity_id: !input house_mode
+    to: ~
+    id: mode_change
+  - trigger: homeassistant
+    event: start
+    id: start
+
+variables:
+  sensors: !input occupancy_sensors
+  lights: !input lights
+  switches: !input switches
+  switch_mode: !input switch_mode
+  default_delay: !input no_motion_wait
+  reapply: !input reapply
+  fade: !input fade_in_time
+  mode_entity: !input house_mode
+  only_when_dark: !input only_when_dark
+  light_sensor: !input light_sensor
+  lux_threshold: !input lux_threshold
+  n_brightness: !input brightness
+  n_color_mode: !input color_mode
+  n_color_temp: !input color_temp
+  n_rgb: !input rgb_color
+  dim_before_off: !input dim_before_off
+  dim_brightness: !input dim_brightness
+  dim_time: !input dim_time
+  night_enabled: !input night_enabled
+  night_start: !input night_start
+  night_end: !input night_end
+  night_brightness: !input night_brightness
+  night_color_mode: !input night_color_mode
+  night_color_temp: !input night_color_temp
+  night_rgb: !input night_rgb
+  s1_name: !input slot1_name
+  s1_on: !input slot1_on
+  s1_scene: !input slot1_scene
+  s1_brightness: !input slot1_brightness
+  s1_color_mode: !input slot1_color_mode
+  s1_color_temp: !input slot1_color_temp
+  s1_rgb: !input slot1_rgb
+  s1_effect: !input slot1_effect
+  s1_ignore_dark: !input slot1_ignore_dark
+  s1_vacant: !input slot1_vacant
+  s1_vacant_scene: !input slot1_vacant_scene
+  s1_delay: !input slot1_delay
+  s2_name: !input slot2_name
+  s2_on: !input slot2_on
+  s2_scene: !input slot2_scene
+  s2_brightness: !input slot2_brightness
+  s2_color_mode: !input slot2_color_mode
+  s2_color_temp: !input slot2_color_temp
+  s2_rgb: !input slot2_rgb
+  s2_effect: !input slot2_effect
+  s2_ignore_dark: !input slot2_ignore_dark
+  s2_vacant: !input slot2_vacant
+  s2_vacant_scene: !input slot2_vacant_scene
+  s2_delay: !input slot2_delay
+  s3_name: !input slot3_name
+  s3_on: !input slot3_on
+  s3_scene: !input slot3_scene
+  s3_brightness: !input slot3_brightness
+  s3_color_mode: !input slot3_color_mode
+  s3_color_temp: !input slot3_color_temp
+  s3_rgb: !input slot3_rgb
+  s3_effect: !input slot3_effect
+  s3_ignore_dark: !input slot3_ignore_dark
+  s3_vacant: !input slot3_vacant
+  s3_vacant_scene: !input slot3_vacant_scene
+  s3_delay: !input slot3_delay
+  s4_name: !input slot4_name
+  s4_on: !input slot4_on
+  s4_scene: !input slot4_scene
+  s4_brightness: !input slot4_brightness
+  s4_color_mode: !input slot4_color_mode
+  s4_color_temp: !input slot4_color_temp
+  s4_rgb: !input slot4_rgb
+  s4_effect: !input slot4_effect
+  s4_ignore_dark: !input slot4_ignore_dark
+  s4_vacant: !input slot4_vacant
+  s4_vacant_scene: !input slot4_vacant_scene
+  s4_delay: !input slot4_delay
+  s5_name: !input slot5_name
+  s5_on: !input slot5_on
+  s5_scene: !input slot5_scene
+  s5_brightness: !input slot5_brightness
+  s5_color_mode: !input slot5_color_mode
+  s5_color_temp: !input slot5_color_temp
+  s5_rgb: !input slot5_rgb
+  s5_effect: !input slot5_effect
+  s5_ignore_dark: !input slot5_ignore_dark
+  s5_vacant: !input slot5_vacant
+  s5_vacant_scene: !input slot5_vacant_scene
+  s5_delay: !input slot5_delay
+  s6_name: !input slot6_name
+  s6_on: !input slot6_on
+  s6_scene: !input slot6_scene
+  s6_brightness: !input slot6_brightness
+  s6_color_mode: !input slot6_color_mode
+  s6_color_temp: !input slot6_color_temp
+  s6_rgb: !input slot6_rgb
+  s6_effect: !input slot6_effect
+  s6_ignore_dark: !input slot6_ignore_dark
+  s6_vacant: !input slot6_vacant
+  s6_vacant_scene: !input slot6_vacant_scene
+  s6_delay: !input slot6_delay
+  slots: "{{ [{'name': s1_name, 'on': s1_on, 'scene': s1_scene, 'brightness': s1_brightness, 'color_mode': s1_color_mode, 'color_temp': s1_color_temp, 'rgb': s1_rgb, 'effect': s1_effect, 'ignore_dark': s1_ignore_dark, 'vacant': s1_vacant, 'vacant_scene': s1_vacant_scene, 'delay': s1_delay}, {'name': s2_name, 'on': s2_on, 'scene': s2_scene, 'brightness': s2_brightness, 'color_mode': s2_color_mode, 'color_temp': s2_color_temp, 'rgb': s2_rgb, 'effect': s2_effect, 'ignore_dark': s2_ignore_dark, 'vacant': s2_vacant, 'vacant_scene': s2_vacant_scene, 'delay': s2_delay}, {'name': s3_name, 'on': s3_on, 'scene': s3_scene, 'brightness': s3_brightness, 'color_mode': s3_color_mode, 'color_temp': s3_color_temp, 'rgb': s3_rgb, 'effect': s3_effect, 'ignore_dark': s3_ignore_dark, 'vacant': s3_vacant, 'vacant_scene': s3_vacant_scene, 'delay': s3_delay}, {'name': s4_name, 'on': s4_on, 'scene': s4_scene, 'brightness': s4_brightness, 'color_mode': s4_color_mode, 'color_temp': s4_color_temp, 'rgb': s4_rgb, 'effect': s4_effect, 'ignore_dark': s4_ignore_dark, 'vacant': s4_vacant, 'vacant_scene': s4_vacant_scene, 'delay': s4_delay}, {'name': s5_name, 'on': s5_on, 'scene': s5_scene, 'brightness': s5_brightness, 'color_mode': s5_color_mode, 'color_temp': s5_color_temp, 'rgb': s5_rgb, 'effect': s5_effect, 'ignore_dark': s5_ignore_dark, 'vacant': s5_vacant, 'vacant_scene': s5_vacant_scene, 'delay': s5_delay}, {'name': s6_name, 'on': s6_on, 'scene': s6_scene, 'brightness': s6_brightness, 'color_mode': s6_color_mode, 'color_temp': s6_color_temp, 'rgb': s6_rgb, 'effect': s6_effect, 'ignore_dark': s6_ignore_dark, 'vacant': s6_vacant, 'vacant_scene': s6_vacant_scene, 'delay': s6_delay}] }}"
+  current_mode: "{{ states(mode_entity) }}"
+  mode_options: "{{ state_attr(mode_entity, 'options') or [] }}"
+  slot_index: >
+    {% set ns = namespace(i=-1) %}
+    {% for s in slots %}
+      {% set typed = s.name | string | trim %}
+      {% set n = typed if typed else (mode_options[loop.index0] if loop.index0 < mode_options | count else '') %}
+      {% if ns.i < 0 and n != '' and (n | lower) == (current_mode | string | trim | lower) %}
+        {% set ns.i = loop.index0 %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.i }}
+  active: "{{ slots[slot_index | int] if slot_index | int >= 0 else {} }}"
+  on_action: "{{ active.get('on', 'normal') if active else 'normal' }}"
+  vac_action: "{{ active.get('vacant', 'normal') if active else 'normal' }}"
+  occupied_scene: "{{ active.get('scene', '') if active else '' }}"
+  standby_scene: "{{ active.get('vacant_scene', '') if active else '' }}"
+  ignore_dark: "{{ active.get('ignore_dark', false) if active else false }}"
+  off_delay: >
+    {% set d = (active.get('delay', 0) if active else 0) | int(0) %}
+    {{ d if d > 0 else default_delay | int(20) }}
+
+  is_night: >
+    {% set n = now().strftime('%H:%M:%S') %}
+    {{ night_enabled and (
+         (night_start <= night_end and night_start <= n < night_end) or
+         (night_start > night_end and (n >= night_start or n < night_end))
+       ) }}
+  apply_brightness: >
+    {% if on_action == 'custom' %}{{ active.brightness }}
+    {% elif is_night %}{{ night_brightness }}
+    {% else %}{{ n_brightness }}{% endif %}
+  apply_color_mode: >
+    {% if on_action == 'custom' %}{{ active.color_mode }}
+    {% elif is_night and night_color_mode != 'same' %}{{ night_color_mode }}
+    {% else %}{{ n_color_mode }}{% endif %}
+  apply_color_temp: >
+    {% if on_action == 'custom' %}{{ active.color_temp }}
+    {% elif is_night and night_color_mode == 'temp' %}{{ night_color_temp }}
+    {% else %}{{ n_color_temp }}{% endif %}
+  apply_rgb: >
+    {% if on_action == 'custom' %}{{ active.rgb }}
+    {% elif is_night and night_color_mode == 'rgb' %}{{ night_rgb }}
+    {% else %}{{ n_rgb }}{% endif %}
+  apply_effect: "{{ (active.effect | string | trim) if on_action == 'custom' else '' }}"
+  apply_dim: >
+    {{ ([dim_brightness, night_brightness] | min) if is_night else dim_brightness }}
+
+  occupied_now: "{{ expand(sensors) | selectattr('state', 'eq', 'on') | list | count > 0 }}"
+  lights_on: "{{ expand(lights) | selectattr('state', 'eq', 'on') | list | count > 0 }}"
+  any_on: >
+    {{ expand(lights + switches) | selectattr('state', 'eq', 'on') | list | count > 0 }}
+  dark_ok: >
+    {% set sun_ok = (not only_when_dark) or is_state('sun.sun', 'below_horizon') %}
+    {% if light_sensor == '' or light_sensor is none %}
+      {% set lux_ok = true %}
+    {% else %}
+      {% set s = states(light_sensor) %}
+      {% if s in ['unknown', 'unavailable'] %}{% set lux_ok = true %}
+      {% elif s | float(none) is not none %}{% set lux_ok = s | float < lux_threshold | float %}
+      {% else %}{% set lux_ok = s | lower in ['dim', 'dark', 'off'] %}{% endif %}
+    {% endif %}
+    {{ ignore_dark or (sun_ok and lux_ok) }}
+
+actions:
+  - choose:
+      # ------------------------------------------------------------------
+      # OCCUPIED: apply the current mode's lighting
+      # ------------------------------------------------------------------
+      - conditions:
+          - condition: template
+            value_template: >
+              {{ occupied_now
+                 and (dark_ok or any_on)
+                 and (trigger.id in ['mode_change', 'start'] or not any_on or reapply) }}
+        sequence:
+          - choose:
+              - conditions: "{{ on_action == 'scene' and occupied_scene != '' }}"
+                sequence:
+                  - action: scene.turn_on
+                    target:
+                      entity_id: "{{ occupied_scene }}"
+                    data:
+                      transition: "{{ fade | int(0) }}"
+              - conditions: "{{ on_action in ['normal', 'custom'] and lights | count > 0 }}"
+                sequence:
+                  - choose:
+                      - conditions: "{{ apply_color_mode == 'temp' }}"
+                        sequence:
+                          - action: light.turn_on
+                            target:
+                              entity_id: "{{ lights }}"
+                            data:
+                              brightness_pct: "{{ apply_brightness | int }}"
+                              color_temp_kelvin: "{{ apply_color_temp | int }}"
+                              transition: "{{ fade | int(0) }}"
+                      - conditions: "{{ apply_color_mode == 'rgb' }}"
+                        sequence:
+                          - action: light.turn_on
+                            target:
+                              entity_id: "{{ lights }}"
+                            data:
+                              brightness_pct: "{{ apply_brightness | int }}"
+                              rgb_color: "{{ apply_rgb }}"
+                              transition: "{{ fade | int(0) }}"
+                    default:
+                      - action: light.turn_on
+                        target:
+                          entity_id: "{{ lights }}"
+                        data:
+                          brightness_pct: "{{ apply_brightness | int }}"
+                          transition: "{{ fade | int(0) }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ apply_effect != '' }}"
+                    then:
+                      - action: light.turn_on
+                        continue_on_error: true
+                        target:
+                          entity_id: "{{ lights }}"
+                        data:
+                          effect: "{{ apply_effect }}"
+              - conditions: "{{ on_action == 'off' }}"
+                sequence:
+                  - if:
+                      - condition: template
+                        value_template: "{{ lights | count > 0 }}"
+                    then:
+                      - action: light.turn_off
+                        target:
+                          entity_id: "{{ lights }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ switches | count > 0 and switch_mode in ['both', 'off_only'] }}"
+                    then:
+                      - action: homeassistant.turn_off
+                        target:
+                          entity_id: "{{ switches }}"
+              - conditions: "{{ on_action == 'actions' and slot_index | int == 0 }}"
+                sequence: !input slot1_actions
+              - conditions: "{{ on_action == 'actions' and slot_index | int == 1 }}"
+                sequence: !input slot2_actions
+              - conditions: "{{ on_action == 'actions' and slot_index | int == 2 }}"
+                sequence: !input slot3_actions
+              - conditions: "{{ on_action == 'actions' and slot_index | int == 3 }}"
+                sequence: !input slot4_actions
+              - conditions: "{{ on_action == 'actions' and slot_index | int == 4 }}"
+                sequence: !input slot5_actions
+              - conditions: "{{ on_action == 'actions' and slot_index | int == 5 }}"
+                sequence: !input slot6_actions
+          - if:
+              - condition: template
+                value_template: >
+                  {{ switches | count > 0 and switch_mode in ['both', 'on_only']
+                     and on_action not in ['off', 'none'] }}
+            then:
+              - action: homeassistant.turn_on
+                target:
+                  entity_id: "{{ switches }}"
+
+      # ------------------------------------------------------------------
+      # VACANT: wait the mode's delay, then the mode's vacant behavior.
+      # A new occupancy event or mode change restarts this automation and
+      # cancels the countdown.
+      # ------------------------------------------------------------------
+      - conditions:
+          - condition: template
+            value_template: >
+              {{ not occupied_now
+                 and (trigger.id == 'vacant'
+                      or (trigger.id in ['mode_change', 'start']
+                          and (any_on or (vac_action == 'scene' and standby_scene != '')))) }}
+        sequence:
+          - delay:
+              minutes: "{{ off_delay | int }}"
+          - choose:
+              - conditions: "{{ vac_action == 'scene' and standby_scene != '' }}"
+                sequence:
+                  - action: scene.turn_on
+                    target:
+                      entity_id: "{{ standby_scene }}"
+                    data:
+                      transition: 2
+              - conditions: "{{ vac_action == 'normal' }}"
+                sequence:
+                  - if:
+                      - condition: template
+                        value_template: "{{ dim_before_off and lights_on }}"
+                    then:
+                      - action: light.turn_on
+                        target:
+                          entity_id: "{{ expand(lights) | selectattr('state', 'eq', 'on') | map(attribute='entity_id') | list }}"
+                        data:
+                          brightness_pct: "{{ apply_dim | int }}"
+                          transition: 2
+                      - delay:
+                          seconds: "{{ dim_time | int }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ lights | count > 0 }}"
+                    then:
+                      - action: light.turn_off
+                        target:
+                          entity_id: "{{ lights }}"
+                  - if:
+                      - condition: template
+                        value_template: "{{ switches | count > 0 and switch_mode in ['both', 'off_only'] }}"
+                    then:
+                      - action: homeassistant.turn_off
+                        target:
+                          entity_id: "{{ switches }}"
